@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Cottagecore vs Dark Academia</title>
+    <!-- Načtení Tailwind CSS pro moderní a rychlé stylování -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        beige: '#E8DCC4', // Tmavší teplá béžová barva pro pozadí
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        body {
+            background-color: #E8DCC4;
+            touch-action: manipulation; /* Zabrání double-tap zoomu na mobilu */
+        }
+        
+        .fade-enter {
+            opacity: 0;
+            transform: scale(0.98);
+        }
+        .fade-enter-active {
+            opacity: 1;
+            transform: scale(1);
+            transition: opacity 0.4s ease-out, transform 0.4s ease-out;
+        }
+
+        /* Plynulé prolnutí obrázků při najetí myši na PC */
+        .image-hover-effect {
+            transition: transform 0.5s ease, filter 0.3s ease;
+        }
+        .image-container:hover .image-hover-effect {
+            transform: scale(1.05);
+            filter: brightness(1.1);
+        }
+        
+        /* Zajištění správného poměru na výšku */
+        .app-container {
+            height: 100dvh; /* Využívá dynamickou výšku viewportu (lepší pro mobilní prohlížeče) */
+        }
+
+        /* Nová třída pro přesně čtvercové karty (1:1) */
+        .square-card {
+            aspect-ratio: 1 / 1;
+            width: 100%;
+            /* Vypočítá se tak, aby obrázek byl co největší, ale dva se vešly nad sebe s minimem prázdného pozadí */
+            max-width: min(100%, calc(50dvh - 24px));
+            max-height: calc(50dvh - 24px);
+        }
+    </style>
+</head>
+<body class="m-0 p-0 font-sans text-gray-800 antialiased flex justify-center items-center overflow-hidden">
+
+    <!-- Hlavní obal aplikace (omezuje šířku na PC, aby simuloval mobil na výšku) -->
+    <main class="app-container w-full max-w-md mx-auto bg-beige shadow-2xl relative flex flex-col overflow-hidden">
+        
+        <!-- UI KVÍZU (Dva obrázky nad sebou) -->
+        <div id="quiz-view" class="flex flex-col justify-between items-center h-full w-full relative z-10 transition-opacity duration-300 p-2 sm:p-4">
+            
+            <!-- Horní obrázek -->
+            <div class="image-container square-card relative overflow-hidden cursor-pointer rounded-xl shadow-lg" onclick="handleChoice('top')">
+                <div class="absolute inset-0 bg-[#D9CBB3] animate-pulse"></div>
+                <img id="img-top" src="" alt="Volba 1" class="image-hover-effect absolute inset-0 w-full h-full object-cover z-10" />
+            </div>
+
+            <!-- Indikátor postupu umístěný přirozeně mezi čtverci -->
+            <div class="z-20 flex justify-center items-center my-1">
+                <div class="bg-white/70 backdrop-blur text-xs font-bold px-4 py-1.5 rounded-full shadow-sm text-gray-600">
+                    <span id="round-indicator">1 / 11</span>
+                </div>
+            </div>
+
+            <!-- Spodní obrázek -->
+            <div class="image-container square-card relative overflow-hidden cursor-pointer rounded-xl shadow-lg" onclick="handleChoice('bottom')">
+                <div class="absolute inset-0 bg-[#D9CBB3] animate-pulse"></div>
+                <img id="img-bottom" src="" alt="Volba 2" class="image-hover-effect absolute inset-0 w-full h-full object-cover z-10" />
+            </div>
+            
+            <!-- Závoj pro plynulé přechody mezi koly -->
+            <div id="fade-overlay" class="absolute inset-0 bg-beige z-30 opacity-0 pointer-events-none transition-opacity duration-300"></div>
+        </div>
+
+        <!-- UI VÝSLEDKU -->
+        <div id="result-view" class="hidden flex-col h-full w-full relative z-10 fade-enter">
+            <div class="absolute inset-0 bg-gray-200 animate-pulse"></div>
+            <!-- Výsledný obrázek (1080x1920) -->
+            <img id="img-result" src="" alt="Tvůj výsledek" class="absolute inset-0 w-full h-full object-cover z-10" />
+            
+            <!-- Tlačítko pro opakování (zcela bez nadpisového textu a stínů) -->
+            <div class="absolute inset-0 z-20 flex flex-col justify-end items-center pb-12 opacity-0 animate-[fadeIn_1s_ease-out_1s_forwards]">
+                <button onclick="restartQuiz()" class="px-8 py-4 bg-white/90 backdrop-blur text-gray-900 font-semibold rounded-full shadow-xl hover:bg-white transition-all transform hover:scale-105 active:scale-95 border border-gray-200">
+                    Hrát znovu
+                </button>
+            </div>
+        </div>
+
+    </main>
+
+    <script>
+        // Konfigurace hry
+        const TOTAL_ROUNDS = 11;
+        let currentRound = 1;
+        let scores = {
+            cottagecore: 0,
+            darkacademia: 0
+        };
+
+        // Proměnná pro uchování informace, která kategorie je zrovna nahoře
+        // Zabrání to tomu, aby hráč bezhlavě klikal jen na jedno místo
+        let isCottagecoreTop = true;
+
+        // Elementy DOM
+        const quizView = document.getElementById('quiz-view');
+        const resultView = document.getElementById('result-view');
+        const imgTop = document.getElementById('img-top');
+        const imgBottom = document.getElementById('img-bottom');
+        const imgResult = document.getElementById('img-result');
+        const roundIndicator = document.getElementById('round-indicator');
+        const fadeOverlay = document.getElementById('fade-overlay');
+
+        // Funkce spuštěná při startu
+        function initQuiz() {
+            currentRound = 1;
+            scores = { cottagecore: 0, darkacademia: 0 };
+            
+            quizView.classList.remove('hidden');
+            resultView.classList.add('hidden');
+            resultView.classList.remove('fade-enter-active');
+            
+            loadRound();
+        }
+
+        // Načtení konkrétního kola
+        function loadRound() {
+            roundIndicator.innerText = `${currentRound} / ${TOTAL_ROUNDS}`;
+            
+            // Náhodně rozhodneme, jestli bude cottagecore nahoře (50% šance)
+            isCottagecoreTop = Math.random() > 0.5;
+
+            // Názvy souborů přesně podle tvých lokálních .png obrázků
+            const cottagecoreSrc = `OT${currentRound}_1.png`;
+            const darkacademiaSrc = `OT${currentRound}_2.png`;
+
+            if (isCottagecoreTop) {
+                imgTop.src = cottagecoreSrc;
+                imgBottom.src = darkacademiaSrc;
+            } else {
+                imgTop.src = darkacademiaSrc;
+                imgBottom.src = cottagecoreSrc;
+            }
+        }
+
+        // Zpracování kliknutí uživatele
+        function handleChoice(position) {
+            // Bezpečnostní pojistka, aby nešlo kliknout víckrát během přechodu
+            if (fadeOverlay.style.opacity === '1') return;
+
+            // Zjištění, na co uživatel kliknul
+            let selectedCategory = "";
+            if (position === 'top') {
+                selectedCategory = isCottagecoreTop ? 'cottagecore' : 'darkacademia';
+            } else {
+                selectedCategory = isCottagecoreTop ? 'darkacademia' : 'cottagecore';
+            }
+
+            // Přičtení bodu
+            scores[selectedCategory]++;
+
+            // Přechod na další kolo nebo výsledek
+            if (currentRound < TOTAL_ROUNDS) {
+                currentRound++;
+                animateTransition(loadRound);
+            } else {
+                animateTransition(showResult);
+            }
+        }
+
+        // Plynulý přechod mezi koly (probliknutí obrazovky)
+        function animateTransition(callback) {
+            fadeOverlay.style.opacity = '1';
+            setTimeout(() => {
+                callback();
+                setTimeout(() => {
+                    fadeOverlay.style.opacity = '0';
+                }, 100); // Rychlé odhalení nového obrázku
+            }, 300); // Čas na zakrytí obrazovky
+        }
+
+        // Zobrazení konečného výsledku
+        function showResult() {
+            quizView.classList.add('hidden');
+            resultView.classList.remove('hidden');
+            
+            // Vyhodnocení vítěze (remíza nemůže nastat, 11 je liché číslo)
+            const winner = scores.cottagecore > scores.darkacademia ? 'cottagecore' : 'darkacademia';
+            
+            // Názvy výsledných souborů podle zadání (cottagecore.png / darkacademia.png)
+            const resultSrc = `${winner}.png`;
+            
+            imgResult.src = resultSrc;
+
+            // CSS animace pro vynoření
+            setTimeout(() => {
+                resultView.classList.add('fade-enter-active');
+            }, 50);
+        }
+
+        // Restartování hry
+        function restartQuiz() {
+            resultView.classList.remove('fade-enter-active');
+            setTimeout(() => {
+                initQuiz();
+            }, 300); // Počká na dokončení mizící animace
+        }
+
+        // Inicializace při načtení stránky
+        window.onload = initQuiz;
+
+    </script>
+    <!-- Speciální in-line CSS pro animaci zobrazení textu u výsledku -->
+    <style>
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(20px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+    </style>
+</body>
+</html>
